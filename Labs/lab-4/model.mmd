@@ -1,0 +1,50 @@
+stateDiagram-v2
+    direction TB
+
+    state "Оформлення замовлення (Order.status = pending)" as Pending
+    state StockCheck <<choice>>
+    state "Замовлення відхилено (відкат транзакції)" as Rejected
+    state PricingChoice <<choice>>
+    state "Замовлення підтверджено (Order.status = confirmed)" as Confirmed
+    state PrepFork <<fork>>
+    state "Комплектація книг на складі (Order.status = processing)" as PickingBooks
+    state "Підготовка даних доставки та документів (Order.status = processing)" as PreparingShipmentData
+    state PrepJoin <<join>>
+    state "Готово до передачі перевізнику (Order.status = processing)" as ReadyToShip
+    state "Очікування відповіді CarrierService (таймаут 3000 мс)" as AwaitingCarrier
+    state "Відправлено перевізнику (Order.status = shipped, delivery_status = dispatched)" as Shipped
+    state "У дорозі (Order.status = shipped, delivery_status = in_transit)" as InTransit
+    state "Доставлено покупцю (Order.status = delivered, delivery_status = delivered)" as Delivered
+
+    [*] --> Pending : Прийом submitOrder від Customer або ClubMember
+    Pending --> StockCheck : Перевірка Book.stock_quantity у транзакції REPEATABLE_READ
+
+    StockCheck --> Rejected : [stock_quantity менше quantity] Запис auditRejectedOrder та rollbackTransaction
+    Rejected --> [*] : Система надсилає Customer або ClubMember HTTP 422 InsufficientStockException
+
+    StockCheck --> PricingChoice : [stock_quantity достатньо] Списання Book.stock_quantity
+    PricingChoice --> Confirmed : [club_member_status = true] Клубна знижка 15% у unit_price та commitTransaction
+    PricingChoice --> Confirmed : [club_member_status = false] Базова ціна Book.price у unit_price та commitTransaction
+
+    Confirmed --> PrepFork : Система надсилає Customer або ClubMember HTTP 201 Created і передає наряд StoreManager
+
+    PrepFork --> PickingBooks : StoreManager отримує наряд і комплектує книги зі складу
+    PrepFork --> PreparingShipmentData : Система готує delivery_address і параметри carrier
+
+    PickingBooks --> PrepJoin : StoreManager підтверджує готовність пакунка
+    PreparingShipmentData --> PrepJoin : Супровідні документи сформовано
+
+    PrepJoin --> ReadyToShip : Синхронізація підготовки (Order.status = processing)
+
+    ReadyToShip --> AwaitingCarrier : StoreManager ініціює відправку, система надсилає CarrierService запит registerShipment
+    AwaitingCarrier --> Shipped : Отримання відповіді CarrierService (tracking_number), створення Shipment (dispatched), повідомлення StoreManager
+    AwaitingCarrier --> ReadyToShip : Таймаут CarrierService понад 3000 мс, збереження status = processing без Shipment, помилка шлюзу StoreManager до 3500 мс
+
+    Shipped --> Shipped : Невалідний підпис HMAC-SHA256 у webhook, відповідь HTTP 401 без зміни БД
+    Shipped --> InTransit : Прийом валідного webhook CarrierService (TLS 1.3, HMAC-SHA256) зі статусом in_transit
+    Shipped --> Delivered : Прийом валідного webhook CarrierService (TLS 1.3, HMAC-SHA256) зі статусом delivered
+
+    InTransit --> InTransit : Невалідний підпис HMAC-SHA256 або повторний статус, HTTP 401 або без зміни стану
+    InTransit --> Delivered : Прийом валідного webhook CarrierService (TLS 1.3, HMAC-SHA256) зі статусом delivered
+
+    Delivered --> [*] : Customer або ClubMember переглядає фінальний статус delivered у кабінеті
