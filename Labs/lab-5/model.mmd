@@ -1,0 +1,149 @@
+flowchart TB
+    %% Стилі вузлів діаграми компонентів
+    classDef actorNode fill:#e1f5fe,stroke:#0288d1,stroke-width:2px,rx:6px,ry:6px;
+    classDef uiComponent fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,rx:4px,ry:4px;
+    classDef apiComponent fill:#ede7f6,stroke:#5e35b1,stroke-width:2px,rx:4px,ry:4px;
+    classDef serviceComponent fill:#e3f2fd,stroke:#1565c0,stroke-width:2px,rx:4px,ry:4px;
+    classDef repoComponent fill:#fff8e1,stroke:#f9a825,stroke-width:2px,rx:4px,ry:4px;
+    classDef adapterComponent fill:#e0f2f1,stroke:#00695c,stroke-width:2px,rx:4px,ry:4px;
+    classDef dbComponent fill:#fce4ec,stroke:#c2185b,stroke-width:2px;
+    classDef interfaceNode fill:#ffffff,stroke:#455a64,stroke-width:1.5px;
+    classDef externalNode fill:#fff3e0,stroke:#ef6c00,stroke-width:2px,rx:4px,ry:4px;
+    classDef futureNode fill:#f5f5f5,stroke:#757575,stroke-width:1.5px,stroke-dasharray: 5 5;
+
+    %% Зовнішні користувачі (Actors)
+    subgraph Actors ["Користувачі системи (External Actors)"]
+        direction LR
+        Customer["«actor»<br/>Customer / ClubMember<br/>(Покупець / Член клубу)"]:::actorNode
+        StoreManager["«actor»<br/>StoreManager<br/>(Менеджер книгарні)"]:::actorNode
+    end
+
+    %% Межа системи онлайн-книгарні
+    subgraph SystemBoundary ["Online Bookstore System «Клуб читачів» (System Boundary)"]
+        direction TB
+
+        %% 1. UI-шар
+        subgraph UILayer ["1. UI-шар (Presentation Layer)"]
+            direction LR
+            CustomerWebApp["«component»<br/>CustomerWebApp<br/>(Пошук, кошик, замовлення, трекінг)"]:::uiComponent
+            ManagerAdminPortal["«component»<br/>ManagerAdminPortal<br/>(Комплектація, реєстрація ТТН, SLA)"]:::uiComponent
+        end
+
+        %% 2. API / Backend Controllers
+        subgraph APILayer ["2. API / Backend Controllers (Вхідний шар)"]
+            direction TB
+            ICatalogAPI(["«interface»<br/>ICatalogAPI<br/>(searchBooks)"]):::interfaceNode
+            IOrderAPI(["«interface»<br/>IOrderAPI<br/>(submitOrder, getOrdersForPicking)"]):::interfaceNode
+            ITrackingAPI(["«interface»<br/>ITrackingAPI<br/>(search/getTracking)"]):::interfaceNode
+            IFulfillmentAPI(["«interface»<br/>IFulfillmentAPI<br/>(registerShipment, confirmPacking, getSlaAlerts)"]):::interfaceNode
+            ICarrierWebhookAPI(["«interface»<br/>ICarrierWebhookAPI<br/>(onDeliveryWebhook)"]):::interfaceNode
+
+            CatalogController["«component»<br/>CatalogController"]:::apiComponent
+            OrderController["«component»<br/>OrderController"]:::apiComponent
+            ShipmentController["«component»<br/>ShipmentController"]:::apiComponent
+            CarrierWebhookController["«component»<br/>CarrierWebhookController"]:::apiComponent
+
+            ICatalogAPI -- "«provides»" --- CatalogController
+            IOrderAPI -- "«provides»" --- OrderController
+            ITrackingAPI -- "«provides»" --- ShipmentController
+            IFulfillmentAPI -- "«provides»" --- ShipmentController
+            ICarrierWebhookAPI -- "«provides»" --- CarrierWebhookController
+        end
+
+        %% 3. Шар бізнес-сервісів
+        subgraph ServiceLayer ["3. Шар бізнес-сервісів (Application / Domain Services)"]
+            direction TB
+            ICatalogService(["«interface»<br/>ICatalogService"]):::interfaceNode
+            IOrderService(["«interface»<br/>IOrderService"]):::interfaceNode
+            IShipmentService(["«interface»<br/>IShipmentService"]):::interfaceNode
+
+            CatalogService["«component»<br/>CatalogService"]:::serviceComponent
+            OrderService["«component»<br/>OrderService"]:::serviceComponent
+            ShipmentService["«component»<br/>ShipmentService"]:::serviceComponent
+
+            ICatalogService -- "«provides»" --- CatalogService
+            IOrderService -- "«provides»" --- OrderService
+            IShipmentService -- "«provides»" --- ShipmentService
+        end
+
+        %% 4. Шар доступу до даних та адаптерів
+        subgraph DataAccessLayer ["4. Шар доступу до даних та адаптерів (Data Access & Integration Layer)"]
+            direction TB
+            IBookRepository(["«interface»<br/>IBookRepository"]):::interfaceNode
+            ICustomerRepository(["«interface»<br/>ICustomerRepository"]):::interfaceNode
+            IOrderRepository(["«interface»<br/>IOrderRepository"]):::interfaceNode
+            IShipmentRepository(["«interface»<br/>IShipmentRepository"]):::interfaceNode
+            ICarrierGateway(["«interface»<br/>ICarrierGateway<br/>(registerShipment)"]):::interfaceNode
+
+            BookRepository["«component»<br/>BookRepository<br/>(Book, Author)"]:::repoComponent
+            CustomerRepository["«component»<br/>CustomerRepository<br/>(Customer)"]:::repoComponent
+            OrderRepository["«component»<br/>OrderRepository<br/>(Order, OrderItem)"]:::repoComponent
+            ShipmentRepository["«component»<br/>ShipmentRepository<br/>(Shipment)"]:::repoComponent
+            CarrierApiClient["«component»<br/>CarrierApiClient<br/>(ACL Adapter, Timeout 3000 мс)"]:::adapterComponent
+
+            IBookRepository -- "«provides»" --- BookRepository
+            ICustomerRepository -- "«provides»" --- CustomerRepository
+            IOrderRepository -- "«provides»" --- OrderRepository
+            IShipmentRepository -- "«provides»" --- ShipmentRepository
+            ICarrierGateway -- "«provides»" --- CarrierApiClient
+        end
+
+        %% 5. Шар збереження даних
+        subgraph DatabaseLayer ["5. Шар збереження даних (Database Layer)"]
+            direction TB
+            IPersistenceSQL(["«interface»<br/>IPersistenceSQL"]):::interfaceNode
+            BookstoreDB[("«database»<br/>BookstoreDB<br/>(PostgreSQL 3NF: Customer, Author, Book, Order, OrderItem, Shipment)")]:::dbComponent
+
+            IPersistenceSQL -- "«provides»" --- BookstoreDB
+        end
+    end
+
+    %% Зовнішні системи за межею системи
+    subgraph ExternalSystems ["Зовнішні інтеграції (External Systems)"]
+        direction TB
+        ICarrierLogisticsAPI(["«interface»<br/>ICarrierLogisticsAPI<br/>(registerShipment)"]):::interfaceNode
+        CarrierService["«external system»<br/>CarrierService<br/>(nova_poshta | ukrposhta | courier)"]:::externalNode
+
+        INotificationAPI(["«interface»<br/>INotificationAPI (REQ-08)"]):::futureNode
+        NotificationGateway["«external system»<br/>NotificationGateway<br/>(Out of Scope: 2-га ітерація)"]:::futureNode
+
+        ICarrierLogisticsAPI -- "«provides»" --- CarrierService
+        INotificationAPI -- "«provides»" --- NotificationGateway
+    end
+
+    %% Взаємодія користувачів з UI-шаром
+    Customer -. "HTTPS / Browser" .-> CustomerWebApp
+    StoreManager -. "HTTPS / Browser" .-> ManagerAdminPortal
+
+    %% Залежності UI -> API (Required, згідно з ISP)
+    CustomerWebApp -. "«requires»<br/>REST (p95 ≤ 200 мс, NFR-01)" .-> ICatalogAPI
+    CustomerWebApp -. "«requires»<br/>REST (HTTP 201 / 422)" .-> IOrderAPI
+    CustomerWebApp -. "«requires»<br/>REST (Pull-трекінг UC-06)" .-> ITrackingAPI
+    ManagerAdminPortal -. "«requires»<br/>REST (Наряд на комплектацію, PickingBooks)" .-> IOrderAPI
+    ManagerAdminPortal -. "«requires»<br/>REST (Реєстрація ТТН, SLA, UC-05)" .-> IFulfillmentAPI
+
+    %% Залежності API -> Services (Required)
+    CatalogController -. "«requires»" .-> ICatalogService
+    OrderController -. "«requires»" .-> IOrderService
+    ShipmentController -. "«requires»" .-> IShipmentService
+    CarrierWebhookController -. "«requires»<br/>(після HMAC-SHA256, NFR-04)" .-> IShipmentService
+
+    %% Залежності Services -> Repositories & Integration Adapters (Required)
+    CatalogService -. "«requires»" .-> IBookRepository
+    OrderService -. "«requires»" .-> ICustomerRepository
+    OrderService -. "«requires»<br/>REPEATABLE_READ + FOR UPDATE" .-> IBookRepository
+    OrderService -. "«requires»<br/>REPEATABLE_READ" .-> IOrderRepository
+    ShipmentService -. "«requires»" .-> IOrderRepository
+    ShipmentService -. "«requires»" .-> IShipmentRepository
+    ShipmentService -. "«requires»" .-> ICarrierGateway
+
+    %% Залежності Repositories -> Database (Required)
+    BookRepository -. "«requires»<br/>SQL (SELECT FOR UPDATE)" .-> IPersistenceSQL
+    CustomerRepository -. "«requires»<br/>SQL" .-> IPersistenceSQL
+    OrderRepository -. "«requires»<br/>SQL (REPEATABLE_READ)" .-> IPersistenceSQL
+    ShipmentRepository -. "«requires»<br/>SQL" .-> IPersistenceSQL
+
+    %% Зовнішня інтеграція через CarrierApiClient та майбутній NotificationGateway
+    CarrierApiClient -. "«requires»<br/>HTTPS REST (Timeout 3000 мс, NFR-03)" .-> ICarrierLogisticsAPI
+    CarrierService -. "«webhook / calls»<br/>HTTPS TLS 1.3 + HMAC-SHA256 (NFR-04)" .-> ICarrierWebhookAPI
+    ShipmentService -. "«future / Out of Scope»<br/>REQ-08 (2-га ітерація)" .-> INotificationAPI
